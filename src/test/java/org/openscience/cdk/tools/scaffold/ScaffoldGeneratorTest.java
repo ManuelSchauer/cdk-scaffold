@@ -2191,6 +2191,68 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     }
 
     /**
+     * Test of ScaffoldGenerator.getScaffold() for molecules whose atom types have been perceived beforehand and that
+     * lose exocyclic double bonds in the scaffold modes MURCKO_FRAMEWORK and BASIC_FRAMEWORK (cyclohexanone,
+     * methylenecyclohexane, 1,4-benzoquinone, 2-quinolone, N-methyl-2-pyridone, coumarin and
+     * 3-acetyl-2-benzoxazolinone): the scaffold must be the same as for the molecule without perceived atom types, i.e.
+     * the former sp2 atoms get their hydrogen atoms back instead of keeping an open valence or forming an aromatic ring
+     * that the bonds do not support. In the scaffold mode SCAFFOLD, which retains the exocyclic double bonds, typed and
+     * untyped molecules give the same scaffold as well.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getScaffoldRemovedDoubleBondOfTypedMoleculeTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        String[] tmpSmilesArray = {"O=C1CCCCC1", "C=C1CCCCC1", "O=C1C=CC(=O)C=C1", "O=C1C=CC2=CC=CC=C2N1",
+                "CN1C=CC=CC1=O", "O=C1C=CC2=CC=CC=C2O1", "CC(=O)N1C(=O)OC2=CC=CC=C21"};
+        ScaffoldModeOption[] tmpModes = {ScaffoldModeOption.MURCKO_FRAMEWORK, ScaffoldModeOption.BASIC_FRAMEWORK,
+                ScaffoldModeOption.SCAFFOLD};
+        for (ScaffoldModeOption tmpMode : tmpModes) {
+            ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+            tmpScaffoldGenerator.setScaffoldModeSetting(tmpMode);
+            for (String tmpSmiles : tmpSmilesArray) {
+                IAtomContainer tmpUntypedMolecule = tmpParser.parseSmiles(tmpSmiles);
+                IAtomContainer tmpTypedMolecule = tmpParser.parseSmiles(tmpSmiles);
+                AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpTypedMolecule);
+                String tmpUntypedScaffold = tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpUntypedMolecule, true));
+                String tmpTypedScaffold = tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpTypedMolecule, true));
+                Assertions.assertEquals(tmpUntypedScaffold, tmpTypedScaffold, tmpMode + " " + tmpSmiles);
+                Assertions.assertFalse(tmpTypedScaffold.contains("["), tmpMode + " " + tmpSmiles + " " + tmpTypedScaffold);
+            }
+        }
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
+        IAtomContainer tmpCyclohexanone = tmpParser.parseSmiles("O=C1CCCCC1");
+        AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpCyclohexanone);
+        Assertions.assertEquals("C1CCCCC1", tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpCyclohexanone, true)));
+    }
+
+    /**
+     * Test of ScaffoldGenerator.applySchuffenhauerRules() in the scaffold mode MURCKO_FRAMEWORK for molecules with
+     * carbonyl groups in rings: the parent scaffolds, whose atom types are perceived when a ring is removed, must not
+     * contain atoms with an open valence (bracket atoms in the SMILES code).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void applySchuffenhauerRulesMurckoFrameworkRemovedDoubleBondTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
+        for (String tmpSmiles : new String[] {"O=C1CCC(CC1)C1=CC=CC=C1", "O=C1C=CC2=CC=C(C=C2N1)C1CCC(=O)CC1",
+                "O=C1OC2=CC=CC=C2C=C1CC1=CC=CC=C1"}) {
+            List<IAtomContainer> tmpSchuffenhauerFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles(tmpSmiles));
+            for (IAtomContainer tmpFragment : tmpSchuffenhauerFragments) {
+                String tmpFragmentSmiles = tmpSmilesGenerator.create(tmpFragment);
+                Assertions.assertFalse(tmpFragmentSmiles.contains("["), tmpSmiles + " " + tmpFragmentSmiles);
+            }
+        }
+    }
+
+    /**
      * Test of ScaffoldGenerator.applySchuffenhauerRules() for amide nitrogen atoms in the ring that is removed: an amide
      * nitrogen atom is sp2 hybridised without a double bond and gets a hydrogen atom when the ring atoms are removed. If a
      * double bond is then inserted at it to retain the sp2 hybridisation of the border atoms, the hydrogen atom must be
