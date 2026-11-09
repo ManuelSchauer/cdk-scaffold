@@ -1063,12 +1063,16 @@ public class ScaffoldGenerator {
                 for(IAtom tmpAtom : tmpMurckoFragment.atoms()) {
                     if(!tmpAtom.getSymbol().equals("C")) {
                         tmpAtom.setSymbol("C");
+                        /*The hybridisation of the former heteroatom must be determined again for the carbon atom*/
+                        tmpAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
                     }
                 }
                 break;
         }
         /*The Murcko fragmenter class does not adjust the hybridisation when the atoms are removed.
-        Therefore, this is deleted and determined again.*/
+        Therefore, the hybridisation of atoms that lost a multiple bond (e.g. the exocyclic oxygen atom of a carbonyl
+        group in the Murcko framework) is deleted and determined again, see resetHybridisationOfAtomsWithRemovedMultipleBonds().*/
+        this.resetHybridisationOfAtomsWithRemovedMultipleBonds(tmpClonedMolecule, tmpMurckoFragment);
         AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMurckoFragment);
         /*Add back hydrogens removed by the MurckoFragmenter class*/
         if(anAddImplicitHydrogens) {
@@ -1081,6 +1085,62 @@ public class ScaffoldGenerator {
             anAromaticity.apply(tmpMurckoFragment);
         }
         return tmpMurckoFragment;
+    }
+
+    /**
+     * Deletes the hybridisation of the atoms of the fragment that lost a multiple bond because the other atom of the
+     * bond is part of the molecule but not of the fragment, e.g. the carbon atom of a carbonyl group whose exocyclic
+     * oxygen atom is removed in the Murcko framework. The hybridisation is not adjusted when atoms are removed, and the
+     * retained sp2 hybridisation of such an atom would lead to too few hydrogen atoms (e.g. "[CH]1CCCCC1" instead of
+     * "C1CCCCC1" as Murcko framework of cyclohexanone whose atom types were perceived before) or to an aromatic ring
+     * that the bonds do not support (e.g. quinoline instead of 1,2-dihydroquinoline for 2-quinolone).
+     * The hybridisation of amide and thioamide nitrogen atoms bonded to such an atom is deleted as well, since their
+     * atom type depends on the removed double bond. The hybridisation of all other atoms is kept.
+     * The atoms of the molecule and the fragment are matched by the property
+     * {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY}; without it (e.g. for wire frames), nothing is changed.
+     *
+     * @param aMolecule molecule from which the fragment was generated (IS NOT CHANGED)
+     * @param aFragment fragment whose atoms are checked (IS CHANGED: hybridisation of the described atoms is unset)
+     */
+    protected void resetHybridisationOfAtomsWithRemovedMultipleBonds(IAtomContainer aMolecule, IAtomContainer aFragment) {
+        HashMap<Integer, IAtom> tmpFragmentAtomMap = new HashMap<>((int) (aFragment.getAtomCount() * 1.5), 0.75f);
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if (tmpAtomNumber != null) {
+                tmpFragmentAtomMap.put(tmpAtomNumber, tmpAtom);
+            }
+        }
+        if (tmpFragmentAtomMap.isEmpty()) {
+            return;
+        }
+        for (IBond tmpBond : aMolecule.bonds()) {
+            if (IBond.Order.SINGLE.equals(tmpBond.getOrder()) || IBond.Order.UNSET.equals(tmpBond.getOrder())) {
+                continue;
+            }
+            Integer tmpAtomNumber0 = tmpBond.getAtom(0).getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            Integer tmpAtomNumber1 = tmpBond.getAtom(1).getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if (tmpAtomNumber0 == null || tmpAtomNumber1 == null) {
+                continue;
+            }
+            IAtom tmpFragmentAtom0 = tmpFragmentAtomMap.get(tmpAtomNumber0);
+            IAtom tmpFragmentAtom1 = tmpFragmentAtomMap.get(tmpAtomNumber1);
+            //only a bond with exactly one atom in the fragment was removed together with its other atom
+            IAtom tmpRetainedAtom;
+            if (tmpFragmentAtom0 != null && tmpFragmentAtom1 == null) {
+                tmpRetainedAtom = tmpFragmentAtom0;
+            } else if (tmpFragmentAtom0 == null && tmpFragmentAtom1 != null) {
+                tmpRetainedAtom = tmpFragmentAtom1;
+            } else {
+                continue;
+            }
+            tmpRetainedAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
+            for (IAtom tmpNeighbour : aFragment.getConnectedAtomsList(tmpRetainedAtom)) {
+                String tmpAtomTypeName = tmpNeighbour.getAtomTypeName();
+                if ("N.amide".equals(tmpAtomTypeName) || "N.thioamide".equals(tmpAtomTypeName)) {
+                    tmpNeighbour.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
+                }
+            }
+        }
     }
 
     /**
