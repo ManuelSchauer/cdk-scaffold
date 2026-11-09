@@ -2117,6 +2117,80 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     }
 
     /**
+     * Test of ScaffoldGenerator.applySchuffenhauerRules() for an amide and a thioamide nitrogen atom that loses its
+     * (thio)acyl group when the benzene ring is removed: the parent scaffold must be piperidine with a hydrogen atom on
+     * the nitrogen atom ("N1CCCCC1") and not a nitrogen atom with an open valence ("[N]1CCCCC1"), since the former
+     * N.amide or N.thioamide atom type (sp2) must not be retained for the hydrogen atoms.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void applySchuffenhauerRulesAmideNitrogenTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        //N-benzoylpiperidine and N-thiobenzoylpiperidine
+        for (String tmpSmiles : new String[] {"O=C(N1CCCCC1)C1=CC=CC=C1", "S=C(N1CCCCC1)C1=CC=CC=C1"}) {
+            List<IAtomContainer> tmpSchuffenhauerFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles(tmpSmiles));
+            Assertions.assertEquals(2, tmpSchuffenhauerFragments.size(), tmpSmiles);
+            Assertions.assertEquals("N1CCCCC1", tmpSmilesGenerator.create(tmpSchuffenhauerFragments.get(1)), tmpSmiles);
+            for (IAtom tmpAtom : tmpSchuffenhauerFragments.get(1).atoms()) {
+                if (tmpAtom.getSymbol().equals("N")) {
+                    Assertions.assertEquals(1, tmpAtom.getImplicitHydrogenCount(), tmpSmiles);
+                }
+            }
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.getScaffold() for molecules whose atom types have been perceived beforehand, with an
+     * amide nitrogen atom whose acyl group is not part of the scaffold (N-acetylpiperidine in the scaffold modes
+     * SCAFFOLD and MURCKO_FRAMEWORK): the nitrogen atom must get its hydrogen atom back. An amide group that is part of
+     * the scaffold is retained (N-methyl-2-piperidone, whose former amide nitrogen atom loses its methyl group).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getScaffoldAmideNitrogenOfTypedMoleculeTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        IAtomContainer tmpAcetylPiperidine = tmpParser.parseSmiles("CC(=O)N1CCCCC1");
+        AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpAcetylPiperidine);
+        Assertions.assertEquals("N1CCCCC1", tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpAcetylPiperidine, true)));
+        IAtomContainer tmpMethylPiperidone = tmpParser.parseSmiles("CN1CCCCC1=O");
+        AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMethylPiperidone);
+        Assertions.assertEquals("O=C1NCCCC1", tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpMethylPiperidone, true)));
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
+        Assertions.assertEquals("N1CCCCC1", tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpAcetylPiperidine, true)));
+    }
+
+    /**
+     * Test of ScaffoldGenerator.getScaffold() for molecules whose atom types have been perceived beforehand, with
+     * aromatic and other nitrogen atoms that lose a side chain: their scaffolds are not changed by the reset of the
+     * hybridisation of former amide nitrogen atoms.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getScaffoldNonAmideNitrogenOfTypedMoleculeTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, String> tmpSmilesToExpectedScaffoldMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedScaffoldMap.put("Cn1ccnc1", "n1cc[nH]c1");
+        tmpSmilesToExpectedScaffoldMap.put("Cn1cnc2c1ncnc2N", "n1cnc2[nH]cnc2c1");
+        tmpSmilesToExpectedScaffoldMap.put("CN1CCCCC1", "N1CCCCC1");
+        tmpSmilesToExpectedScaffoldMap.put("O=C(N1CCCCC1)c1ccccc1", "O=C(c1ccccc1)N2CCCCC2");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedScaffoldMap.entrySet()) {
+            IAtomContainer tmpMolecule = tmpParser.parseSmiles(tmpEntry.getKey());
+            AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMolecule);
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpMolecule, true)),
+                    tmpEntry.getKey());
+        }
+    }
+
+    /**
      * Loads a mol file of a specific path and returns it as IAtomContainer.
      * Supports V2000 and V3000 mol files.
      *
