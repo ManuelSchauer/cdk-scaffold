@@ -1068,7 +1068,9 @@ public class ScaffoldGenerator {
                 break;
         }
         /*The Murcko fragmenter class does not adjust the hybridisation when the atoms are removed.
-        Therefore, this is deleted and determined again.*/
+        Therefore, the hybridisation of amide and thioamide nitrogen atoms that lost their (thio)acyl carbon atom is
+        deleted and determined again, see resetHybridisationOfFormerAmideNitrogenAtoms().*/
+        this.resetHybridisationOfFormerAmideNitrogenAtoms(tmpClonedMolecule, tmpMurckoFragment);
         AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMurckoFragment);
         /*Add back hydrogens removed by the MurckoFragmenter class*/
         if(anAddImplicitHydrogens) {
@@ -1081,6 +1083,65 @@ public class ScaffoldGenerator {
             anAromaticity.apply(tmpMurckoFragment);
         }
         return tmpMurckoFragment;
+    }
+
+    /**
+     * Deletes the hybridisation of the amide and thioamide nitrogen atoms of the fragment whose (thio)acyl carbon atom,
+     * i.e. a neighbour with a double bond to an oxygen or sulphur atom, is part of the molecule but not of the fragment.
+     * The hybridisation is not adjusted when atoms are removed, and the retained sp2 hybridisation of such a nitrogen atom
+     * would lead to the atom type N.sp2, so that no hydrogen atom would be added (e.g. "[N]1CCCCC1" instead of
+     * "N1CCCCC1" as parent scaffold of N-benzoylpiperidine). The hybridisation of all other atoms is kept, e.g. of
+     * aromatic nitrogen atoms and of lactam nitrogen atoms whose carbonyl carbon atom stays in the ring.
+     * The atoms of the molecule and the fragment are matched by the property
+     * {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY}; without it (e.g. for wire frames), nothing is changed.
+     *
+     * @param aMolecule molecule from which the fragment was generated (IS NOT CHANGED)
+     * @param aFragment fragment whose atoms are checked (IS CHANGED: hybridisation of former amide nitrogen atoms is unset)
+     */
+    protected void resetHybridisationOfFormerAmideNitrogenAtoms(IAtomContainer aMolecule, IAtomContainer aFragment) {
+        HashSet<Integer> tmpFragmentAtomNumbers = new HashSet<>((int) (aFragment.getAtomCount() * 1.5), 0.75f);
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if (tmpAtomNumber != null) {
+                tmpFragmentAtomNumbers.add(tmpAtomNumber);
+            }
+        }
+        HashMap<Integer, IAtom> tmpMoleculeAtomMap = new HashMap<>((int) (aMolecule.getAtomCount() * 1.5), 0.75f);
+        for (IAtom tmpAtom : aMolecule.atoms()) {
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if (tmpAtomNumber != null) {
+                tmpMoleculeAtomMap.put(tmpAtomNumber, tmpAtom);
+            }
+        }
+        for (IAtom tmpFragmentAtom : aFragment.atoms()) {
+            String tmpAtomTypeName = tmpFragmentAtom.getAtomTypeName();
+            if (!"N.amide".equals(tmpAtomTypeName) && !"N.thioamide".equals(tmpAtomTypeName)) {
+                continue;
+            }
+            Integer tmpAtomNumber = tmpFragmentAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            IAtom tmpMoleculeAtom = tmpAtomNumber == null ? null : tmpMoleculeAtomMap.get(tmpAtomNumber);
+            if (tmpMoleculeAtom == null) {
+                continue;
+            }
+            for (IAtom tmpNeighbour : aMolecule.getConnectedAtomsList(tmpMoleculeAtom)) {
+                Integer tmpNeighbourNumber = tmpNeighbour.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+                if (tmpNeighbourNumber == null || tmpFragmentAtomNumbers.contains(tmpNeighbourNumber)) {
+                    continue;
+                }
+                boolean tmpIsAcylCarbonAtom = false;
+                for (IBond tmpBond : aMolecule.getConnectedBondsList(tmpNeighbour)) {
+                    String tmpOtherSymbol = tmpBond.getOther(tmpNeighbour).getSymbol();
+                    if (IBond.Order.DOUBLE.equals(tmpBond.getOrder()) && ("O".equals(tmpOtherSymbol) || "S".equals(tmpOtherSymbol))) {
+                        tmpIsAcylCarbonAtom = true;
+                        break;
+                    }
+                }
+                if (tmpIsAcylCarbonAtom) {
+                    tmpFragmentAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
+                    break;
+                }
+            }
+        }
     }
 
     /**
