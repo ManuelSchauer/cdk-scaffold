@@ -1076,6 +1076,25 @@ public class ScaffoldGenerator {
         resetHybridisationOfFormerAmideNitrogenAtoms().*/
         this.resetHybridisationOfAtomsWithRemovedMultipleBonds(tmpClonedMolecule, tmpMurckoFragment);
         this.resetHybridisationOfFormerAmideNitrogenAtoms(tmpClonedMolecule, tmpMurckoFragment);
+        /*The aromaticity flags of the fragment stem from the given molecule and are not adjusted when atoms are removed
+        either. The atom type perception evaluates them for atoms without a hybridisation: an aromatic carbon atom without
+        a double bond is typed as C.sp2 and an aromatic nitrogen atom without a hydrogen atom as N.sp2, so that too few
+        hydrogen atoms would be added (e.g. "[N]1C=NC=C1" instead of "n1cc[nH]c1" as scaffold of "Cn1ccnc1" or
+        "[CH]1C=CNC=C1" instead of "C1=CCC=CN1" as Murcko framework of "O=c1cc[nH]cc1"). Therefore, the flags are
+        deleted for the perception, which is then based on the bonds only, as for a molecule given in Kekulé form.
+        Afterwards, the aromaticity is determined again or, if it is not to be determined, the flags are restored.*/
+        boolean[] tmpAtomAromaticityFlags = new boolean[tmpMurckoFragment.getAtomCount()];
+        for (int i = 0; i < tmpAtomAromaticityFlags.length; i++) {
+            IAtom tmpAtom = tmpMurckoFragment.getAtom(i);
+            tmpAtomAromaticityFlags[i] = tmpAtom.isAromatic();
+            tmpAtom.setIsAromatic(false);
+        }
+        boolean[] tmpBondAromaticityFlags = new boolean[tmpMurckoFragment.getBondCount()];
+        for (int i = 0; i < tmpBondAromaticityFlags.length; i++) {
+            IBond tmpBond = tmpMurckoFragment.getBond(i);
+            tmpBondAromaticityFlags[i] = tmpBond.isAromatic();
+            tmpBond.setIsAromatic(false);
+        }
         AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMurckoFragment);
         /*Add back hydrogens removed by the MurckoFragmenter class*/
         if(anAddImplicitHydrogens) {
@@ -1086,6 +1105,14 @@ public class ScaffoldGenerator {
             Objects.requireNonNull(anAromaticity, "If anIsAromaticitySet == true, anAromaticity must be non null");
             //Set aromaticity
             anAromaticity.apply(tmpMurckoFragment);
+        } else {
+            /*Previously existing aromaticity flags are not changed if the aromaticity is not to be determined*/
+            for (int i = 0; i < tmpAtomAromaticityFlags.length; i++) {
+                tmpMurckoFragment.getAtom(i).setIsAromatic(tmpAtomAromaticityFlags[i]);
+            }
+            for (int i = 0; i < tmpBondAromaticityFlags.length; i++) {
+                tmpMurckoFragment.getBond(i).setIsAromatic(tmpBondAromaticityFlags[i]);
+            }
         }
         return tmpMurckoFragment;
     }
