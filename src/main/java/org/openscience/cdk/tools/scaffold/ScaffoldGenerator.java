@@ -1063,6 +1063,11 @@ public class ScaffoldGenerator {
                 for(IAtom tmpAtom : tmpMurckoFragment.atoms()) {
                     if(!tmpAtom.getSymbol().equals("C")) {
                         tmpAtom.setSymbol("C");
+                        /*The formal charge and the isotope of the former heteroatom do not apply to the carbon atom,
+                        e.g. "[CH+]1CCCC1" would result as basic framework of "C[N+]1(C)CCCC1" otherwise*/
+                        tmpAtom.setFormalCharge(0);
+                        tmpAtom.setMassNumber(null);
+                        tmpAtom.setExactMass(null);
                     }
                 }
                 break;
