@@ -1063,37 +1063,60 @@ public class ScaffoldGenerator {
                 for(IAtom tmpAtom : tmpMurckoFragment.atoms()) {
                     if(!tmpAtom.getSymbol().equals("C")) {
                         tmpAtom.setSymbol("C");
-                        /*The hybridisation of the former heteroatom must be determined again for the carbon atom*/
-                        tmpAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
                     }
                 }
                 break;
         }
-        /*The Murcko fragmenter class does not adjust the hybridisation when the atoms are removed.
-        Therefore, the hybridisation of atoms that lost a multiple bond (e.g. the exocyclic oxygen atom of a carbonyl
-        group in the Murcko framework) and of amide and thioamide nitrogen atoms that lost their (thio)acyl carbon atom
-        is deleted and determined again, see resetHybridisationOfAtomsWithRemovedMultipleBonds() and
-        resetHybridisationOfFormerAmideNitrogenAtoms().*/
-        this.resetHybridisationOfAtomsWithRemovedMultipleBonds(tmpClonedMolecule, tmpMurckoFragment);
-        this.resetHybridisationOfFormerAmideNitrogenAtoms(tmpClonedMolecule, tmpMurckoFragment);
+        /*The hybridisation is not adjusted when atoms are removed or converted to carbon. A retained sp2 hybridisation
+        would lead to too few hydrogen atoms, e.g. for an amide nitrogen atom that lost its acyl carbon atom ("[N]1CCCCC1"
+        instead of "N1CCCCC1" as parent scaffold of N-benzoylpiperidine) or for a carbon atom that lost its exocyclic
+        double bond ("[CH]1CCCCC1" instead of "C1CCCCC1" as Murcko framework of cyclohexanone whose atom types were
+        perceived before). Therefore, the hybridisation of all atoms is deleted and determined again from the bonds.*/
+        for (IAtom tmpAtom : tmpMurckoFragment.atoms()) {
+            tmpAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
+        }
         /*The aromaticity flags of the fragment stem from the given molecule and are not adjusted when atoms are removed
         either. The atom type perception evaluates them for atoms without a hybridisation: an aromatic carbon atom without
         a double bond is typed as C.sp2 and an aromatic nitrogen atom without a hydrogen atom as N.sp2, so that too few
         hydrogen atoms would be added (e.g. "[N]1C=NC=C1" instead of "n1cc[nH]c1" as scaffold of "Cn1ccnc1" or
         "[CH]1C=CNC=C1" instead of "C1=CCC=CN1" as Murcko framework of "O=c1cc[nH]cc1"). Therefore, the flags are
-        deleted for the perception, which is then based on the bonds only, as for a molecule given in Kekulé form.
-        Afterwards, the aromaticity is determined again or, if it is not to be determined, the flags are restored.*/
+        deleted for the perception, which is then based on the bonds, as for a molecule given in Kekulé form.
+        Afterwards, the aromaticity is determined again or, if it is not to be determined, the flags are restored.
+        This is only possible if the aromatic bonds are given in Kekulé form. If they have no bond order or are all
+        single bonds (e.g. after import with the CDK Mol2Reader, which turns aromatic bonds into single bonds with an
+        aromaticity flag), the flags are the only information on the aromatic systems and must be retained, because
+        the rings would be saturated with hydrogen atoms otherwise ("C1CCCCC1" instead of "c1ccccc1").*/
+        boolean tmpHasAromaticBond = false;
+        boolean tmpHasAromaticDoubleBond = false;
+        boolean tmpHasAromaticBondWithoutOrder = false;
+        for (IBond tmpBond : tmpMurckoFragment.bonds()) {
+            if (!tmpBond.isAromatic() && !(tmpBond.getBegin().isAromatic() && tmpBond.getEnd().isAromatic())) {
+                continue;
+            }
+            tmpHasAromaticBond = true;
+            if (tmpBond.getOrder() == null || IBond.Order.UNSET.equals(tmpBond.getOrder())) {
+                tmpHasAromaticBondWithoutOrder = true;
+            } else if (IBond.Order.DOUBLE.equals(tmpBond.getOrder())) {
+                tmpHasAromaticDoubleBond = true;
+            }
+        }
+        boolean tmpAreAromaticBondsInKekuleForm = !tmpHasAromaticBond
+                || (tmpHasAromaticDoubleBond && !tmpHasAromaticBondWithoutOrder);
         boolean[] tmpAtomAromaticityFlags = new boolean[tmpMurckoFragment.getAtomCount()];
         for (int i = 0; i < tmpAtomAromaticityFlags.length; i++) {
             IAtom tmpAtom = tmpMurckoFragment.getAtom(i);
             tmpAtomAromaticityFlags[i] = tmpAtom.isAromatic();
-            tmpAtom.setIsAromatic(false);
+            if (tmpAreAromaticBondsInKekuleForm) {
+                tmpAtom.setIsAromatic(false);
+            }
         }
         boolean[] tmpBondAromaticityFlags = new boolean[tmpMurckoFragment.getBondCount()];
         for (int i = 0; i < tmpBondAromaticityFlags.length; i++) {
             IBond tmpBond = tmpMurckoFragment.getBond(i);
             tmpBondAromaticityFlags[i] = tmpBond.isAromatic();
-            tmpBond.setIsAromatic(false);
+            if (tmpAreAromaticBondsInKekuleForm) {
+                tmpBond.setIsAromatic(false);
+            }
         }
         AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMurckoFragment);
         /*Add back hydrogens removed by the MurckoFragmenter class*/
@@ -1106,130 +1129,28 @@ public class ScaffoldGenerator {
             //Set aromaticity
             anAromaticity.apply(tmpMurckoFragment);
         } else {
-            /*Previously existing aromaticity flags are not changed if the aromaticity is not to be determined*/
+            /*Previously existing aromaticity flags are not changed if the aromaticity is not to be determined. The only
+            exception are uncharged carbon atoms that were perceived as sp3 hybridised from the bonds, e.g. a ring
+            carbon atom that lost its exocyclic double bond: they cannot be aromatic any more, so their flags and those
+            of their bonds are not restored ("c1c[cH2]cc[nH]1" would result otherwise as Murcko framework of
+            "O=c1cc[nH]cc1").*/
+            boolean[] tmpIsSp3CarbonAtom = new boolean[tmpAtomAromaticityFlags.length];
             for (int i = 0; i < tmpAtomAromaticityFlags.length; i++) {
-                tmpMurckoFragment.getAtom(i).setIsAromatic(tmpAtomAromaticityFlags[i]);
+                IAtom tmpAtom = tmpMurckoFragment.getAtom(i);
+                tmpIsSp3CarbonAtom[i] = tmpAreAromaticBondsInKekuleForm
+                        && "C".equals(tmpAtom.getSymbol())
+                        && (tmpAtom.getFormalCharge() == null || tmpAtom.getFormalCharge() == 0)
+                        && IAtomType.Hybridization.SP3.equals(tmpAtom.getHybridization());
+                tmpAtom.setIsAromatic(tmpAtomAromaticityFlags[i] && !tmpIsSp3CarbonAtom[i]);
             }
             for (int i = 0; i < tmpBondAromaticityFlags.length; i++) {
-                tmpMurckoFragment.getBond(i).setIsAromatic(tmpBondAromaticityFlags[i]);
+                IBond tmpBond = tmpMurckoFragment.getBond(i);
+                boolean tmpHasSp3CarbonAtom = tmpIsSp3CarbonAtom[tmpMurckoFragment.indexOf(tmpBond.getBegin())]
+                        || tmpIsSp3CarbonAtom[tmpMurckoFragment.indexOf(tmpBond.getEnd())];
+                tmpBond.setIsAromatic(tmpBondAromaticityFlags[i] && !tmpHasSp3CarbonAtom);
             }
         }
         return tmpMurckoFragment;
-    }
-
-    /**
-     * Deletes the hybridisation of the amide and thioamide nitrogen atoms of the fragment whose (thio)acyl carbon atom,
-     * i.e. a neighbour with a double bond to an oxygen or sulphur atom, is part of the molecule but not of the fragment.
-     * The hybridisation is not adjusted when atoms are removed, and the retained sp2 hybridisation of such a nitrogen atom
-     * would lead to the atom type N.sp2, so that no hydrogen atom would be added (e.g. "[N]1CCCCC1" instead of
-     * "N1CCCCC1" as parent scaffold of N-benzoylpiperidine). The hybridisation of all other atoms is kept, e.g. of
-     * aromatic nitrogen atoms and of lactam nitrogen atoms whose carbonyl carbon atom stays in the ring.
-     * The atoms of the molecule and the fragment are matched by the property
-     * {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY}; without it (e.g. for wire frames), nothing is changed.
-     *
-     * @param aMolecule molecule from which the fragment was generated (IS NOT CHANGED)
-     * @param aFragment fragment whose atoms are checked (IS CHANGED: hybridisation of former amide nitrogen atoms is unset)
-     */
-    protected void resetHybridisationOfFormerAmideNitrogenAtoms(IAtomContainer aMolecule, IAtomContainer aFragment) {
-        HashSet<Integer> tmpFragmentAtomNumbers = new HashSet<>((int) (aFragment.getAtomCount() * 1.5), 0.75f);
-        for (IAtom tmpAtom : aFragment.atoms()) {
-            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            if (tmpAtomNumber != null) {
-                tmpFragmentAtomNumbers.add(tmpAtomNumber);
-            }
-        }
-        HashMap<Integer, IAtom> tmpMoleculeAtomMap = new HashMap<>((int) (aMolecule.getAtomCount() * 1.5), 0.75f);
-        for (IAtom tmpAtom : aMolecule.atoms()) {
-            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            if (tmpAtomNumber != null) {
-                tmpMoleculeAtomMap.put(tmpAtomNumber, tmpAtom);
-            }
-        }
-        for (IAtom tmpFragmentAtom : aFragment.atoms()) {
-            String tmpAtomTypeName = tmpFragmentAtom.getAtomTypeName();
-            if (!"N.amide".equals(tmpAtomTypeName) && !"N.thioamide".equals(tmpAtomTypeName)) {
-                continue;
-            }
-            Integer tmpAtomNumber = tmpFragmentAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            IAtom tmpMoleculeAtom = tmpAtomNumber == null ? null : tmpMoleculeAtomMap.get(tmpAtomNumber);
-            if (tmpMoleculeAtom == null) {
-                continue;
-            }
-            for (IAtom tmpNeighbour : aMolecule.getConnectedAtomsList(tmpMoleculeAtom)) {
-                Integer tmpNeighbourNumber = tmpNeighbour.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-                if (tmpNeighbourNumber == null || tmpFragmentAtomNumbers.contains(tmpNeighbourNumber)) {
-                    continue;
-                }
-                boolean tmpIsAcylCarbonAtom = false;
-                for (IBond tmpBond : aMolecule.getConnectedBondsList(tmpNeighbour)) {
-                    String tmpOtherSymbol = tmpBond.getOther(tmpNeighbour).getSymbol();
-                    if (IBond.Order.DOUBLE.equals(tmpBond.getOrder()) && ("O".equals(tmpOtherSymbol) || "S".equals(tmpOtherSymbol))) {
-                        tmpIsAcylCarbonAtom = true;
-                        break;
-                    }
-                }
-                if (tmpIsAcylCarbonAtom) {
-                    tmpFragmentAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
-                    break;
-                }
-            }
-        }
-    }
-
-    /**
-     * Deletes the hybridisation of the atoms of the fragment that lost a multiple bond because the other atom of the
-     * bond is part of the molecule but not of the fragment, e.g. the carbon atom of a carbonyl group whose exocyclic
-     * oxygen atom is removed in the Murcko framework. The hybridisation is not adjusted when atoms are removed, and the
-     * retained sp2 hybridisation of such an atom would lead to too few hydrogen atoms (e.g. "[CH]1CCCCC1" instead of
-     * "C1CCCCC1" as Murcko framework of cyclohexanone whose atom types were perceived before) or to an aromatic ring
-     * that the bonds do not support (e.g. quinoline instead of 1,2-dihydroquinoline for 2-quinolone).
-     * The hybridisation of amide and thioamide nitrogen atoms bonded to such an atom is deleted as well, since their
-     * atom type depends on the removed double bond. The hybridisation of all other atoms is kept.
-     * The atoms of the molecule and the fragment are matched by the property
-     * {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY}; without it (e.g. for wire frames), nothing is changed.
-     *
-     * @param aMolecule molecule from which the fragment was generated (IS NOT CHANGED)
-     * @param aFragment fragment whose atoms are checked (IS CHANGED: hybridisation of the described atoms is unset)
-     */
-    protected void resetHybridisationOfAtomsWithRemovedMultipleBonds(IAtomContainer aMolecule, IAtomContainer aFragment) {
-        HashMap<Integer, IAtom> tmpFragmentAtomMap = new HashMap<>((int) (aFragment.getAtomCount() * 1.5), 0.75f);
-        for (IAtom tmpAtom : aFragment.atoms()) {
-            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            if (tmpAtomNumber != null) {
-                tmpFragmentAtomMap.put(tmpAtomNumber, tmpAtom);
-            }
-        }
-        if (tmpFragmentAtomMap.isEmpty()) {
-            return;
-        }
-        for (IBond tmpBond : aMolecule.bonds()) {
-            if (IBond.Order.SINGLE.equals(tmpBond.getOrder()) || IBond.Order.UNSET.equals(tmpBond.getOrder())) {
-                continue;
-            }
-            Integer tmpAtomNumber0 = tmpBond.getAtom(0).getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            Integer tmpAtomNumber1 = tmpBond.getAtom(1).getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
-            if (tmpAtomNumber0 == null || tmpAtomNumber1 == null) {
-                continue;
-            }
-            IAtom tmpFragmentAtom0 = tmpFragmentAtomMap.get(tmpAtomNumber0);
-            IAtom tmpFragmentAtom1 = tmpFragmentAtomMap.get(tmpAtomNumber1);
-            //only a bond with exactly one atom in the fragment was removed together with its other atom
-            IAtom tmpRetainedAtom;
-            if (tmpFragmentAtom0 != null && tmpFragmentAtom1 == null) {
-                tmpRetainedAtom = tmpFragmentAtom0;
-            } else if (tmpFragmentAtom0 == null && tmpFragmentAtom1 != null) {
-                tmpRetainedAtom = tmpFragmentAtom1;
-            } else {
-                continue;
-            }
-            tmpRetainedAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
-            for (IAtom tmpNeighbour : aFragment.getConnectedAtomsList(tmpRetainedAtom)) {
-                String tmpAtomTypeName = tmpNeighbour.getAtomTypeName();
-                if ("N.amide".equals(tmpAtomTypeName) || "N.thioamide".equals(tmpAtomTypeName)) {
-                    tmpNeighbour.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
-                }
-            }
-        }
     }
 
     /**

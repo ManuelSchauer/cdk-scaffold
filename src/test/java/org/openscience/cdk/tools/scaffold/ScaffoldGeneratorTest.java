@@ -2168,7 +2168,7 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     /**
      * Test of ScaffoldGenerator.getScaffold() for molecules whose atom types have been perceived beforehand, with
      * aromatic and other nitrogen atoms that lose a side chain: their scaffolds are not changed by the reset of the
-     * hybridisation of former amide nitrogen atoms.
+     * hybridisation.
      *
      * @throws Exception if anything goes wrong
      */
@@ -2231,8 +2231,10 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
 
     /**
      * Test of ScaffoldGenerator.applySchuffenhauerRules() in the scaffold mode MURCKO_FRAMEWORK for molecules with
-     * carbonyl groups in rings: the parent scaffolds, whose atom types are perceived when a ring is removed, must not
-     * contain atoms with an open valence (bracket atoms in the SMILES code).
+     * carbonyl groups in rings and with a double bond between a ring and a linker (benzylidenecyclohexane, whose ring
+     * atom loses the double bond when the benzene ring and the linker are removed): the parent scaffolds, whose atom
+     * types are perceived when a ring is removed, must not contain atoms with an open valence (bracket atoms in the
+     * SMILES code).
      *
      * @throws Exception if anything goes wrong
      */
@@ -2243,7 +2245,7 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
         ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
         tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
         for (String tmpSmiles : new String[] {"O=C1CCC(CC1)C1=CC=CC=C1", "O=C1C=CC2=CC=C(C=C2N1)C1CCC(=O)CC1",
-                "O=C1OC2=CC=CC=C2C=C1CC1=CC=CC=C1"}) {
+                "O=C1OC2=CC=CC=C2C=C1CC1=CC=CC=C1", "C(=C1CCCCC1)C1=CC=CC=C1"}) {
             List<IAtomContainer> tmpSchuffenhauerFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles(tmpSmiles));
             for (IAtomContainer tmpFragment : tmpSchuffenhauerFragments) {
                 String tmpFragmentSmiles = tmpSmilesGenerator.create(tmpFragment);
@@ -2357,7 +2359,8 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     /**
      * Test of ScaffoldGenerator.getScaffold() for the same molecules given as aromatic and as Kekulé SMILES codes
      * (N-methylimidazole, N-acetylpyrrole, 2-quinolone, 4-pyridone, coumarin and caffeine): the scaffold must not depend
-     * on the aromaticity flags of the given molecule in the scaffold modes SCAFFOLD, MURCKO_FRAMEWORK and BASIC_FRAMEWORK.
+     * on the aromaticity flags of the given molecule in the scaffold modes SCAFFOLD, MURCKO_FRAMEWORK and BASIC_FRAMEWORK
+     * if the aromaticity is determined (default).
      *
      * @throws Exception if anything goes wrong
      */
@@ -2415,6 +2418,7 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
      * ({@link ScaffoldGenerator#setDetermineAromaticitySetting(boolean)} == false): the hydrogen atoms must be correct
      * as well (N-methylimidazole, whose nitrogen atom gets a hydrogen atom), the previously existing aromaticity flags of
      * the atoms and bonds are not changed, and no aromaticity flags are created for a molecule given in Kekulé form.
+     * Only carbon atoms that became sp3 hybridised lose their aromaticity flag (Murcko framework of 4-pyridone).
      *
      * @throws Exception if anything goes wrong
      */
@@ -2439,6 +2443,55 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
             }
             //C3H4N2
             Assertions.assertEquals(4, tmpHydrogenCount, tmpSmilesArray[i]);
+        }
+        /*A ring carbon atom that loses its exocyclic double bond (Murcko framework of 4-pyridone) gets two hydrogen
+        atoms and is sp3 hybridised, so its aromaticity flag and those of its bonds are not restored; all other flags
+        are retained*/
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
+        IAtomContainer tmpMurckoFramework = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles("O=c1cc[nH]cc1"), true);
+        Assertions.assertEquals(6, tmpMurckoFramework.getAtomCount());
+        int tmpNonAromaticAtomCount = 0;
+        for (IAtom tmpAtom : tmpMurckoFramework.atoms()) {
+            if (!tmpAtom.isAromatic()) {
+                tmpNonAromaticAtomCount++;
+                Assertions.assertEquals("C", tmpAtom.getSymbol());
+                Assertions.assertEquals(2, tmpAtom.getImplicitHydrogenCount());
+                for (IBond tmpBond : tmpMurckoFramework.getConnectedBondsList(tmpAtom)) {
+                    Assertions.assertFalse(tmpBond.isAromatic());
+                }
+            } else {
+                Assertions.assertEquals(1, tmpAtom.getImplicitHydrogenCount());
+            }
+        }
+        Assertions.assertEquals(1, tmpNonAromaticAtomCount);
+    }
+
+    /**
+     * Test of ScaffoldGenerator.getScaffold() for molecules whose aromatic bonds are not given in Kekulé form but as
+     * single bonds with an aromaticity flag, as they are created by the CDK Mol2Reader (toluene and N-phenylpyrrole):
+     * the aromaticity flags are the only information on the aromatic systems here and must not be deleted for the atom
+     * type perception, because the rings would be saturated with hydrogen atoms otherwise ("C1CCCCC1" instead of
+     * "c1ccccc1" as scaffold of toluene).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getScaffoldAromaticSingleBondsTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, String> tmpSmilesToExpectedScaffoldMap = new HashMap<>(4, 1.0f);
+        tmpSmilesToExpectedScaffoldMap.put("Cc1ccccc1", "c1ccccc1");
+        tmpSmilesToExpectedScaffoldMap.put("c1ccc(cc1)-n1cccc1", "c1ccc(cc1)-n2cccc2");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedScaffoldMap.entrySet()) {
+            IAtomContainer tmpMolecule = tmpParser.parseSmiles(tmpEntry.getKey());
+            for (IBond tmpBond : tmpMolecule.bonds()) {
+                if (tmpBond.isAromatic()) {
+                    tmpBond.setOrder(IBond.Order.SINGLE);
+                }
+            }
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpScaffoldGenerator.getScaffold(tmpMolecule, true)),
+                    tmpEntry.getKey());
         }
     }
 
