@@ -1354,12 +1354,14 @@ public class ScaffoldGenerator {
         for(IAtom tmpRingAtom : tmpRingClone.atoms()) {
             tmpRingPropertySet.add(tmpRingAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY));
         }
+        HashSet<Integer> tmpCycleAtomNumbers = new HashSet<>((int)(tmpMoleculeClone.getAtomCount() * 1.5), 0.75f);
         for(IAtomContainer tmpCycle : tmpCycles.toRingSet().atomContainers()) {
             boolean tmpIsRingToRemove = true;
             /*Check if it is the ring to be removed*/
             for(IAtom tmpCycleAtom : tmpCycle.atoms()) {
                 //If one of the atoms of the ring to be removed is not included, it is not this ring
                 Integer tmpCycleAtomProperty = tmpCycleAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+                tmpCycleAtomNumbers.add(tmpCycleAtomProperty);
                 if(!tmpRingPropertySet.contains(tmpCycleAtomProperty)) {
                     tmpIsRingToRemove = false;
                 }
@@ -1372,6 +1374,28 @@ public class ScaffoldGenerator {
                 }
             }
         }
+        /*Atoms that are not part of a cycle but belong to the ring to be removed because of their multiple bond to one of
+        its atoms (e.g. the oxygen atom of a carbonyl group) must not be removed either if this ring atom is retained
+        because it is part of another ring as well. Otherwise, e.g. the carbonyl oxygen atom of a bridged lactam would be
+        removed together with one of its rings ("N1=CCCCCCC1" instead of "O=C1NCCCCCC1" as parent scaffold of
+        "O=C1NC2CCCCC1CCC2").*/
+        List<Integer> tmpRetainedExocyclicAtomNumbers = new ArrayList<>(tmpRingClone.getAtomCount());
+        for(IAtom tmpMolAtom : tmpMoleculeClone.atoms()) {
+            Integer tmpMolAtomProperty = tmpMolAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if(!tmpRingPropertySet.contains(tmpMolAtomProperty) || tmpCycleAtomNumbers.contains(tmpMolAtomProperty)) {
+                continue;
+            }
+            for(IBond tmpBond : tmpMoleculeClone.getConnectedBondsList(tmpMolAtom)) {
+                Integer tmpNeighbourProperty = tmpBond.getOther(tmpMolAtom).getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+                //the ring atom of the multiple bond belongs to the ring to be removed and to a retained ring
+                if(!IBond.Order.SINGLE.equals(tmpBond.getOrder()) && tmpRingPropertySet.contains(tmpNeighbourProperty)
+                        && tmpDoNotRemove.contains(tmpNeighbourProperty)) {
+                    tmpRetainedExocyclicAtomNumbers.add(tmpMolAtomProperty);
+                    break;
+                }
+            }
+        }
+        tmpDoNotRemove.addAll(tmpRetainedExocyclicAtomNumbers);
         if(tmpBoundNumber < 2) { //Remove all ring atoms, as there are less than two bonds to other atoms
             for(IAtom tmpRingAtom : tmpRingClone.atoms()) {
                 for (IAtom tmpMolAtom : tmpMoleculeClone.atoms()) {

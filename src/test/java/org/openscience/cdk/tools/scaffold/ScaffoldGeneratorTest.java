@@ -258,13 +258,14 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
                 {"n1ccc2cccc3-c4ccccc4Cc1c23",
                 "O=C1c2nccc3cccc(-c4ccccc14)c32"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test5", new String[]
-                {"O=C(NC1CSC(=C)C1)c2ccccc2",
+                {"O=C(NC1C(=O)C(SC1)=C)c2ccccc2",
                 "O=Cc1ccccc1.O=C1C(SCC1)=C"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test6", new String[]
                 {"c1ccc2ccccc2c1",
                 "c1ccccc1.c1ccccc1"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test7", new String[]
-                {"c1cc2cccc3c2c(c1)C=CC3"});
+                {"c1cc2cccc3c2c(c1)C=CC3",
+                "O=C1C=Cc2cccc3cccc1c32"});
         for (int tmpCount = 1; tmpCount < 8; tmpCount++) {
             String tmpFileName = "Test" + tmpCount ;
             //Load molecule from mol file
@@ -2259,12 +2260,9 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
      * nitrogen atom is sp2 hybridised without a double bond and has a hydrogen atom, either from the given molecule or
      * added when the ring atoms were removed. If a double bond is then inserted at it to retain the sp2 hybridisation of
      * the border atoms, the hydrogen atom must be removed, so that no nitrogen atom with a valence of 4 results
-     * ("O=C1C=CC=[NH]C1=O" and "C1=[NH]CCCCCC1").
-     * Tested with the removal of an aromatic ring (a pyrrole ring fused to a dioxopyridine ring, as in canthinone
-     * alkaloids like picrasidine O, and to a pyrrolidinone ring) and of a non-aromatic ring (a bridged lactam, as in the
-     * cyclic peptide bouvardin). For the bridged lactam, only the valence of the nitrogen atom is tested and not the
-     * structure of the parent scaffold, because removeRing() also removes the carbonyl oxygen atom at the ring atom
-     * that both rings share, which is not the subject of this test.
+     * ("O=C1C=CC=[NH]C1=O").
+     * Tested with the removal of a pyrrole ring that is fused to a dioxopyridine ring (as in canthinone alkaloids like
+     * picrasidine O) and to a pyrrolidinone ring.
      *
      * @throws Exception if anything goes wrong
      */
@@ -2281,23 +2279,31 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
             Assertions.assertEquals(2, tmpSchuffenhauerFragments.size(), tmpEntry.getKey());
             Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpSchuffenhauerFragments.get(1)), tmpEntry.getKey());
         }
-        //bridged lactam
-        List<IAtomContainer> tmpLactamFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles("O=C1NC2CCCCC1CCC2"));
-        Assertions.assertEquals(2, tmpLactamFragments.size());
-        IAtomContainer tmpLactamParent = tmpLactamFragments.get(1);
-        int tmpNitrogenAtomCount = 0;
-        for (IAtom tmpAtom : tmpLactamParent.atoms()) {
-            if (!tmpAtom.getSymbol().equals("N")) {
-                continue;
-            }
-            tmpNitrogenAtomCount++;
-            int tmpValence = tmpAtom.getImplicitHydrogenCount();
-            for (IBond tmpBond : tmpLactamParent.getConnectedBondsList(tmpAtom)) {
-                tmpValence += tmpBond.getOrder().numeric();
-            }
-            Assertions.assertEquals(3, tmpValence, tmpSmilesGenerator.create(tmpLactamParent));
+    }
+
+    /**
+     * Test of ScaffoldGenerator.applySchuffenhauerRules() for atoms with a double bond to a ring atom that is shared by
+     * the ring to be removed and a retained ring (a bridged lactam, as in the cyclic peptide bouvardin, bridged ketones
+     * and a bridged lactam with the nitrogen atom at the bridgehead): the atom, here the carbonyl oxygen atom, must be
+     * retained with its ring atom ("O=C1NCCCCCC1" and not "N1=CCCCCCC1" as parent scaffold of the bridged lactam).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void applySchuffenhauerRulesExocyclicAtomAtSharedRingAtomTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, String> tmpSmilesToExpectedParentMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedParentMap.put("O=C1NC2CCCCC1CCC2", "O=C1NCCCCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1C2CCCCC1CCC2", "O=C1CCCCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1C2CCC1CC2", "O=C1CCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1N2CCC1CC2", "O=C1NCCC1");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedParentMap.entrySet()) {
+            List<IAtomContainer> tmpSchuffenhauerFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles(tmpEntry.getKey()));
+            Assertions.assertEquals(2, tmpSchuffenhauerFragments.size(), tmpEntry.getKey());
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpSchuffenhauerFragments.get(1)), tmpEntry.getKey());
         }
-        Assertions.assertEquals(1, tmpNitrogenAtomCount);
     }
 
     /**
