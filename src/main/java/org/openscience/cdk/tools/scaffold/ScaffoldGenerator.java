@@ -1468,10 +1468,11 @@ public class ScaffoldGenerator {
                 if(tmpEdgeAtomNumbers.contains(tmpBondProperty0)
                         && tmpEdgeAtomNumbers.contains(tmpBondProperty1)) {
                     tmpBond.setOrder(IBond.Order.DOUBLE);
-                    /*The hydrogen atoms of both atoms are determined again at the end. An atom that is sp2 hybridised
-                    without a double bond (e.g. an amide nitrogen atom) already got a hydrogen atom when the ring atoms
-                    were removed, which together with the double bond would exceed its valence (e.g. "O=C1C=CC=[NH]C1=O"
-                    as parent scaffold of "O=C1C=Cc2cccn2C1=O") and prevent the perception of its atom type.*/
+                    /*If hydrogen atoms are to be added, those of both atoms are determined again at the end. An atom
+                    that is sp2 hybridised without a double bond (e.g. an amide nitrogen atom) can have a hydrogen atom
+                    here, either from the given molecule or added when the ring atoms were removed, which together with
+                    the double bond would exceed its valence (e.g. "O=C1C=CC=[NH]C1=O" as parent scaffold of
+                    "O=C1C=Cc2cccn2C1=O") and prevent the perception of its atom type.*/
                     if(anAddImplicitHydrogens) {
                         tmpBond.getAtom(0).setImplicitHydrogenCount(0);
                         tmpBond.getAtom(1).setImplicitHydrogenCount(0);
