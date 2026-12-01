@@ -2553,6 +2553,129 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     }
 
     /**
+     * Test of ScaffoldGenerator.getRings() for rings whose atoms keep the hybridisation they had in the scaffold when the
+     * ring is cut out of it: an amide nitrogen atom that loses its acyl group and a ring atom that loses its double bond
+     * to another ring or to a linker must get their hydrogen atoms ("N1CCCCC1" and not "[N]1CCCCC1" as ring of
+     * N-benzoylpiperidine, "C1CCCC1" and not "[CH]1CCCC1" as ring of cyclopentylidenecyclopentane). An aromatic nitrogen
+     * atom that loses a bond becomes a nitrogen atom with a hydrogen atom as in pyrrole or without one as in pyridine,
+     * depending on the ring ("n1cc[nH]c1" and not "n1cncc1" as ring of N-benzoylimidazole, "n1ccccc1" and not
+     * "c1cc[nH]cc1" as six-membered ring of indolizine). The rings of aromatic systems are not changed (naphthalene).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getRingsCutOutOfScaffoldTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, List<String>> tmpSmilesToExpectedRingsMap = new HashMap<>(16, 1.0f);
+        tmpSmilesToExpectedRingsMap.put("O=C(N1CCCCC1)c1ccccc1", Arrays.asList("N1CCCCC1", "c1ccccc1"));
+        tmpSmilesToExpectedRingsMap.put("CC(=O)N1CCN(C(=O)c2ccccc2)CC1", Arrays.asList("N1CCNCC1", "c1ccccc1"));
+        tmpSmilesToExpectedRingsMap.put("C1CCC(=C2CCCC2)C1", Arrays.asList("C1CCCC1", "C1CCCC1"));
+        tmpSmilesToExpectedRingsMap.put("C(=C1CCCCC1)c1ccccc1", Arrays.asList("C1CCCCC1", "c1ccccc1"));
+        tmpSmilesToExpectedRingsMap.put("O=C(c1ccccc1)n1ccnc1", Arrays.asList("c1ccccc1", "n1cc[nH]c1"));
+        tmpSmilesToExpectedRingsMap.put("c1ccn2cccc2c1", Arrays.asList("c1cc[nH]c1", "n1ccccc1"));
+        tmpSmilesToExpectedRingsMap.put("c1ccc2ccccc2c1", Arrays.asList("c1ccccc1", "c1ccccc1"));
+        for (Map.Entry<String, List<String>> tmpEntry : tmpSmilesToExpectedRingsMap.entrySet()) {
+            List<String> tmpRingSmilesList = new ArrayList<>(4);
+            for (IAtomContainer tmpRing : tmpScaffoldGenerator.getRings(tmpParser.parseSmiles(tmpEntry.getKey()), true)) {
+                tmpRingSmilesList.add(tmpSmilesGenerator.create(tmpRing));
+            }
+            Collections.sort(tmpRingSmilesList);
+            Assertions.assertEquals(tmpEntry.getValue(), tmpRingSmilesList, tmpEntry.getKey());
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.getLinkers() for linkers whose atoms keep the hybridisation they had in the scaffold or
+     * whose atom type cannot be perceived after the rings were removed: a linker atom that loses its double bond to a
+     * ring must get its hydrogen atoms ("C" and not "[CH3]" as linker of benzylidenecyclohexane), and the phosphorus and
+     * sulphur atoms of phosphine oxide and sulfonyl linkers retain their valence ("O=[PH3]" and not "O=[P]" as linker of
+     * triphenylphosphine oxide).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getLinkersCutOutOfScaffoldTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, String> tmpSmilesToExpectedLinkerMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedLinkerMap.put("C(=C1CCCCC1)c1ccccc1", "C");
+        tmpSmilesToExpectedLinkerMap.put("O=C(c1ccccc1)n1ccnc1", "O=C");
+        tmpSmilesToExpectedLinkerMap.put("O=P(c1ccccc1)(c1ccccc1)c1ccccc1", "O=[PH3]");
+        tmpSmilesToExpectedLinkerMap.put("O=S(=O)(Nc1ccccc1)c1ccccc1", "O=S(=O)N");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedLinkerMap.entrySet()) {
+            List<IAtomContainer> tmpLinkers = tmpScaffoldGenerator.getLinkers(tmpParser.parseSmiles(tmpEntry.getKey()), true);
+            Assertions.assertEquals(1, tmpLinkers.size(), tmpEntry.getKey());
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpLinkers.get(0)), tmpEntry.getKey());
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.getSideChains() for molecules whose atom types have been perceived beforehand: a side
+     * chain atom that loses its double bond to the scaffold in the scaffold mode MURCKO_FRAMEWORK must get its hydrogen
+     * atoms ("O" and not "[O]" as side chain of cyclohexanone), so that the side chains are the same as for the molecule
+     * without perceived atom types. The sulphur atom of a sulfonyl side chain retains its valence in both cases.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getSideChainsOfTypedMoleculeTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
+        Map<String, String> tmpSmilesToExpectedSideChainMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedSideChainMap.put("O=C1CCCCC1", "O");
+        tmpSmilesToExpectedSideChainMap.put("C=C1CCCCC1", "C");
+        tmpSmilesToExpectedSideChainMap.put("CN=C1CCCCC1", "NC");
+        tmpSmilesToExpectedSideChainMap.put("O=C(N1CCCCC1)c1ccccc1", "O");
+        tmpSmilesToExpectedSideChainMap.put("CS(=O)(=O)N1CCCCC1", "O=S(=O)C");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedSideChainMap.entrySet()) {
+            for (boolean tmpIsTyped : new boolean[] {false, true}) {
+                IAtomContainer tmpMolecule = tmpParser.parseSmiles(tmpEntry.getKey());
+                if (tmpIsTyped) {
+                    AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpMolecule);
+                }
+                List<IAtomContainer> tmpSideChains = tmpScaffoldGenerator.getSideChains(tmpMolecule, true);
+                Assertions.assertEquals(1, tmpSideChains.size(), tmpEntry.getKey());
+                Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpSideChains.get(0)),
+                        tmpEntry.getKey() + (tmpIsTyped ? " (typed)" : ""));
+            }
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.removeRing() without the addition of implicit hydrogen atoms for a bridged lactam whose
+     * nitrogen atom has a hydrogen atom in the given molecule: whichever ring is removed, the nitrogen atom must not
+     * exceed its valence of 3.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void removeRingWithoutHydrogenAdditionNitrogenValenceTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        IAtomContainer tmpScaffold = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles("O=C1NC2CCCCC1CCC2"), true);
+        List<IAtomContainer> tmpRings = tmpScaffoldGenerator.getRingsInternal(tmpScaffold, true);
+        Assertions.assertFalse(tmpRings.isEmpty());
+        for (IAtomContainer tmpRing : tmpRings) {
+            IAtomContainer tmpRingRemoved = tmpScaffoldGenerator.removeRing(tmpScaffold, false, tmpRing);
+            for (IAtom tmpAtom : tmpRingRemoved.atoms()) {
+                if (!tmpAtom.getSymbol().equals("N")) {
+                    continue;
+                }
+                int tmpValence = tmpAtom.getImplicitHydrogenCount() == null ? 0 : tmpAtom.getImplicitHydrogenCount();
+                for (IBond tmpBond : tmpRingRemoved.getConnectedBondsList(tmpAtom)) {
+                    tmpValence += tmpBond.getOrder().numeric();
+                }
+                Assertions.assertTrue(tmpValence <= 3, "valence of the nitrogen atom: " + tmpValence);
+            }
+        }
+    }
+
+    /**
      * Loads a mol file of a specific path and returns it as IAtomContainer.
      * Supports V2000 and V3000 mol files.
      *

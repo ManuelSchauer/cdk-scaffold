@@ -385,11 +385,17 @@ public class ScaffoldGenerator {
         IAtomContainer tmpScaffold = this.getScaffold(aMolecule, anAddImplicitHydrogens);
         List<IAtomContainer> tmpMoleculeList = this.getRingsInternal(tmpScaffold, (this.scaffoldModeSetting.equals(ScaffoldModeOption.SCAFFOLD)));
         if(anAddImplicitHydrogens) {
-            /*Add back hydrogens*/
+            /*Add back hydrogens. The rings share their atoms and bonds with each other, so each ring is cloned first.*/
+            HashMap<Integer, Integer> tmpBondCountMap = new HashMap<>((int)(tmpScaffold.getAtomCount() * 1.5), 0.75f);
+            HashMap<Integer, Integer> tmpValenceMap = new HashMap<>((int)(tmpScaffold.getAtomCount() * 1.5), 0.75f);
+            this.storeBondCountsAndValences(tmpScaffold, tmpBondCountMap, tmpValenceMap);
+            List<IAtomContainer> tmpRingList = new ArrayList<>(tmpMoleculeList.size());
             for(IAtomContainer tmpRing : tmpMoleculeList) {
-                AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpRing);
-                CDKHydrogenAdder.getInstance(tmpRing.getBuilder()).addImplicitHydrogens(tmpRing);
+                IAtomContainer tmpRingClone = tmpRing.clone();
+                this.perceiveAtomTypesAndAddHydrogensOfCutFragment(tmpRingClone, tmpBondCountMap, tmpValenceMap);
+                tmpRingList.add(tmpRingClone);
             }
+            return tmpRingList;
         }
         return tmpMoleculeList;
     }
@@ -438,6 +444,10 @@ public class ScaffoldGenerator {
             tmpScaffold = this.getScaffoldInternal(tmpClonedMolecule, anAddImplicitHydrogens,
                     this.determineAromaticitySetting, this.aromaticityModelSetting, this.scaffoldModeSetting);
         }
+        /*Store the bond counts and valences of the atoms before the scaffold is removed*/
+        HashMap<Integer, Integer> tmpBondCountMap = new HashMap<>((int)(tmpClonedMolecule.getAtomCount() * 1.5), 0.75f);
+        HashMap<Integer, Integer> tmpValenceMap = new HashMap<>((int)(tmpClonedMolecule.getAtomCount() * 1.5), 0.75f);
+        this.storeBondCountsAndValences(tmpClonedMolecule, tmpBondCountMap, tmpValenceMap);
         /*Store the numbers of scaffold atoms in list*/
         List<Integer> tmpRemovedNumberList = new ArrayList<>(tmpClonedMolecule.getAtomCount());
         for(IAtom tmpAtom : tmpScaffold.atoms()) {
@@ -458,9 +468,10 @@ public class ScaffoldGenerator {
                 continue;
             }
             /*Add back hydrogens*/
-            AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpFragment);
             if(anAddImplicitHydrogens) {
-                CDKHydrogenAdder.getInstance(tmpFragment.getBuilder()).addImplicitHydrogens(tmpFragment);
+                this.perceiveAtomTypesAndAddHydrogensOfCutFragment(tmpFragment, tmpBondCountMap, tmpValenceMap);
+            } else {
+                AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpFragment);
             }
             tmpSideChainList.add(tmpFragment);
         }
@@ -484,6 +495,10 @@ public class ScaffoldGenerator {
         //Generate Scaffold
         IAtomContainer tmpScaffold = this.getScaffoldInternal(tmpClonedMolecule, anAddImplicitHydrogens, this.determineAromaticitySetting, this.aromaticityModelSetting, this.scaffoldModeSetting);
         List<IAtomContainer> tmpLinkerList = new ArrayList<>(tmpClonedMolecule.getAtomCount());
+        /*Store the bond counts and valences of the atoms before the rings are removed*/
+        HashMap<Integer, Integer> tmpBondCountMap = new HashMap<>((int)(tmpScaffold.getAtomCount() * 1.5), 0.75f);
+        HashMap<Integer, Integer> tmpValenceMap = new HashMap<>((int)(tmpScaffold.getAtomCount() * 1.5), 0.75f);
+        this.storeBondCountsAndValences(tmpScaffold, tmpBondCountMap, tmpValenceMap);
         List<IAtomContainer> tmpRingList = this.getRingsInternal(tmpScaffold, true);
         List<Integer> tmpRingAtomNumberList = new ArrayList<>(tmpClonedMolecule.getAtomCount());
         HashMap<Integer, IAtom> tmpScaffoldPropertyMap = new HashMap<>((int)(tmpClonedMolecule.getAtomCount() * 1.5), 0.75f);
@@ -512,9 +527,10 @@ public class ScaffoldGenerator {
                 continue;
             }
             /*Add back hydrogens*/
-            AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpFragment);
             if(anAddImplicitHydrogens) {
-                CDKHydrogenAdder.getInstance(tmpFragment.getBuilder()).addImplicitHydrogens(tmpFragment);
+                this.perceiveAtomTypesAndAddHydrogensOfCutFragment(tmpFragment, tmpBondCountMap, tmpValenceMap);
+            } else {
+                AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(tmpFragment);
             }
             tmpLinkerList.add(tmpFragment);
         }
@@ -1156,6 +1172,147 @@ public class ScaffoldGenerator {
             }
         }
         return tmpMurckoFragment;
+    }
+
+    /**
+     * Stores the number of bonds and the valence (sum of the bond orders and the implicit hydrogen atoms) of each atom
+     * of the given molecule in the given maps. They are needed by
+     * {@link ScaffoldGenerator#perceiveAtomTypesAndAddHydrogensOfCutFragment(IAtomContainer, HashMap, HashMap)} for
+     * fragments that are cut out of the molecule afterwards.
+     * Atoms without the property {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY} are skipped; the valence is only
+     * stored if the implicit hydrogen count of the atom and the orders of all its bonds are set.
+     *
+     * @param aMolecule molecule whose atoms are evaluated (IS NOT CHANGED)
+     * @param aBondCountMap map to store the bond counts in, key: SCAFFOLD_ATOM_COUNTER_PROPERTY of the atom (IS CHANGED)
+     * @param aValenceMap map to store the valences in, key: SCAFFOLD_ATOM_COUNTER_PROPERTY of the atom (IS CHANGED)
+     */
+    protected void storeBondCountsAndValences(IAtomContainer aMolecule, HashMap<Integer, Integer> aBondCountMap, HashMap<Integer, Integer> aValenceMap) {
+        for (IAtom tmpAtom : aMolecule.atoms()) {
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            if (tmpAtomNumber == null) {
+                continue;
+            }
+            List<IBond> tmpBonds = aMolecule.getConnectedBondsList(tmpAtom);
+            aBondCountMap.put(tmpAtomNumber, tmpBonds.size());
+            if (tmpAtom.getImplicitHydrogenCount() == null) {
+                continue;
+            }
+            int tmpValence = tmpAtom.getImplicitHydrogenCount();
+            boolean tmpAreBondOrdersSet = true;
+            for (IBond tmpBond : tmpBonds) {
+                if (tmpBond.getOrder() == null || IBond.Order.UNSET.equals(tmpBond.getOrder())) {
+                    tmpAreBondOrdersSet = false;
+                    break;
+                }
+                tmpValence += tmpBond.getOrder().numeric();
+            }
+            if (tmpAreBondOrdersSet) {
+                aValenceMap.put(tmpAtomNumber, tmpValence);
+            }
+        }
+    }
+
+    /**
+     * Perceives the atom types and adds the implicit hydrogen atoms of a fragment that was cut out of a molecule, i.e. of
+     * a ring, a linker or a side chain. The atoms of such a fragment still have the hybridisation they had in the
+     * molecule, which is not adjusted when their neighbours are removed and would lead to too few hydrogen atoms (e.g.
+     * "[N]1CCCCC1" instead of "N1CCCCC1" as ring of N-benzoylpiperidine, whose nitrogen atom is an sp2 hybridised amide
+     * nitrogen atom in the molecule). Therefore:
+     * <ul>
+     * <li>The hybridisation of all atoms without aromaticity flag is deleted and determined again from the bonds.</li>
+     * <li>Atoms with aromaticity flag keep their hybridisation and their flag, since the aromatic system they belong to
+     * was only cut out and the double bonds of its Kekulé structure can lie outside the fragment. Only an uncharged
+     * aromatic nitrogen atom that lost a bond and has two bonds left is assigned anew: it becomes a nitrogen atom with a
+     * hydrogen atom as in pyrrole (N.planar3) if the ring would have an odd number of pi electrons otherwise, e.g. in
+     * the imidazole ring of N-benzoylimidazole, and a nitrogen atom as in pyridine (N.sp2) if not.</li>
+     * <li>Atoms whose atom type cannot be perceived, e.g. the sulphur atom of a sulfonyl group that lost a neighbour,
+     * and non-aromatic atoms that lost a bond and got fewer hydrogen atoms than bonds were removed, e.g. the phosphorus
+     * atom of a phosphine oxide, get as many hydrogen atoms as they need to retain the valence they had in the
+     * molecule.</li>
+     * </ul>
+     *
+     * @param aFragment fragment that was cut out of the molecule, its atoms must have the property
+     * {@link ScaffoldGenerator#SCAFFOLD_ATOM_COUNTER_PROPERTY} they had in the molecule (IS CHANGED)
+     * @param aBondCountMap bond counts of the atoms in the molecule, see
+     * {@link ScaffoldGenerator#storeBondCountsAndValences(IAtomContainer, HashMap, HashMap)}
+     * @param aValenceMap valences of the atoms in the molecule, see
+     * {@link ScaffoldGenerator#storeBondCountsAndValences(IAtomContainer, HashMap, HashMap)}
+     * @throws CDKException problem with CDKHydrogenAdder: throws if insufficient information is present
+     */
+    protected void perceiveAtomTypesAndAddHydrogensOfCutFragment(IAtomContainer aFragment, HashMap<Integer, Integer> aBondCountMap, HashMap<Integer, Integer> aValenceMap) throws CDKException {
+        /*Number of atoms that are part of the ring if the fragment is a ring; atoms with a multiple bond to the ring
+        have one bond only*/
+        int tmpRingSize = 0;
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            if (aFragment.getConnectedBondsCount(tmpAtom) > 1) {
+                tmpRingSize++;
+            }
+        }
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            if (!tmpAtom.isAromatic()) {
+                tmpAtom.setHybridization((IAtomType.Hybridization) CDKConstants.UNSET);
+                continue;
+            }
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            Integer tmpFormerBondCount = tmpAtomNumber == null ? null : aBondCountMap.get(tmpAtomNumber);
+            int tmpBondCount = aFragment.getConnectedBondsCount(tmpAtom);
+            boolean tmpIsUncharged = tmpAtom.getFormalCharge() == null || tmpAtom.getFormalCharge() == 0;
+            if (!"N".equals(tmpAtom.getSymbol()) || !tmpIsUncharged || tmpFormerBondCount == null
+                    || tmpFormerBondCount <= tmpBondCount || tmpBondCount != 2) {
+                continue;
+            }
+            /*Count the other atoms of the ring that contribute two pi electrons*/
+            int tmpElectronPairDonorCount = 0;
+            for (IAtom tmpOtherAtom : aFragment.atoms()) {
+                if (tmpOtherAtom == tmpAtom || !tmpOtherAtom.isAromatic()) {
+                    continue;
+                }
+                String tmpSymbol = tmpOtherAtom.getSymbol();
+                boolean tmpHasHydrogen = tmpOtherAtom.getImplicitHydrogenCount() != null && tmpOtherAtom.getImplicitHydrogenCount() > 0;
+                if ("O".equals(tmpSymbol) || "S".equals(tmpSymbol) || "Se".equals(tmpSymbol)
+                        || ("N".equals(tmpSymbol) && (aFragment.getConnectedBondsCount(tmpOtherAtom) > 2 || tmpHasHydrogen))) {
+                    tmpElectronPairDonorCount++;
+                }
+            }
+            if ((tmpRingSize + tmpElectronPairDonorCount) % 2 == 1) {
+                tmpAtom.setHybridization(IAtomType.Hybridization.PLANAR3);
+                tmpAtom.setImplicitHydrogenCount(1);
+            } else {
+                tmpAtom.setHybridization(IAtomType.Hybridization.SP2);
+                tmpAtom.setImplicitHydrogenCount(0);
+            }
+        }
+        AtomContainerManipulator.percieveAtomTypesAndConfigureAtoms(aFragment);
+        CDKHydrogenAdder.getInstance(aFragment.getBuilder()).addImplicitHydrogens(aFragment);
+        /*Atoms without perceived atom type do not get hydrogen atoms, and atoms with more bonds than usual, e.g. the
+        phosphorus atom of a phosphine oxide, can get too few, so their former valence is restored*/
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            Integer tmpAtomNumber = tmpAtom.getProperty(ScaffoldGenerator.SCAFFOLD_ATOM_COUNTER_PROPERTY);
+            Integer tmpFormerValence = tmpAtomNumber == null ? null : aValenceMap.get(tmpAtomNumber);
+            Integer tmpFormerBondCount = tmpAtomNumber == null ? null : aBondCountMap.get(tmpAtomNumber);
+            if (tmpFormerValence == null || tmpFormerBondCount == null) {
+                continue;
+            }
+            String tmpAtomTypeName = tmpAtom.getAtomTypeName();
+            boolean tmpHasAtomType = tmpAtomTypeName != null && !"X".equals(tmpAtomTypeName);
+            boolean tmpHasLostBond = tmpFormerBondCount > aFragment.getConnectedBondsCount(tmpAtom);
+            if (tmpHasAtomType && (tmpAtom.isAromatic() || !tmpHasLostBond)) {
+                continue;
+            }
+            int tmpBondOrderSum = 0;
+            boolean tmpAreBondOrdersSet = true;
+            for (IBond tmpBond : aFragment.getConnectedBondsList(tmpAtom)) {
+                if (tmpBond.getOrder() == null || IBond.Order.UNSET.equals(tmpBond.getOrder())) {
+                    tmpAreBondOrdersSet = false;
+                    break;
+                }
+                tmpBondOrderSum += tmpBond.getOrder().numeric();
+            }
+            int tmpHydrogenCount = tmpAtom.getImplicitHydrogenCount() == null ? 0 : tmpAtom.getImplicitHydrogenCount();
+            if (tmpAreBondOrdersSet && tmpBondOrderSum + tmpHydrogenCount < tmpFormerValence) {
+                tmpAtom.setImplicitHydrogenCount(tmpFormerValence - tmpBondOrderSum);
+            }
+        }
     }
 
     /**
