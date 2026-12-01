@@ -2524,7 +2524,7 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
 
     /**
      * Test of ScaffoldGenerator.getScaffold() in the scaffold mode BASIC_FRAMEWORK for charged heteroatoms and an
-     * isotope (N,N-dimethylpyrrolidinium, piperidinium, N-methylpyridinium, dibenziodolium and 15N-pyrrole): the formal
+     * isotope (N,N-dimethylpyrrolidinium, piperidinium, N-methylpyridinium, dibenziodolium and 15N-pyrrolidine): the formal
      * charge and the mass number of a heteroatom must not be transferred to the carbon atom it is converted to
      * ("C1CCCC1" and not "[CH+]1CCCC1" as basic framework of N,N-dimethylpyrrolidinium).
      *
@@ -2541,7 +2541,7 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
         tmpSmilesToExpectedScaffoldMap.put("C1CC[NH2+]CC1", "C1CCCCC1");
         tmpSmilesToExpectedScaffoldMap.put("C[n+]1ccccc1", "c1ccccc1");
         tmpSmilesToExpectedScaffoldMap.put("c1ccc2c(c1)[I+]c1ccccc1-2", "c1ccc2c(c1)-c3ccccc3C2");
-        tmpSmilesToExpectedScaffoldMap.put("[15nH]1cccc1", "C=1C=CCC1");
+        tmpSmilesToExpectedScaffoldMap.put("[15NH]1CCCC1", "C1CCCC1");
         for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedScaffoldMap.entrySet()) {
             IAtomContainer tmpScaffold = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles(tmpEntry.getKey()), true);
             Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpScaffold), tmpEntry.getKey());
