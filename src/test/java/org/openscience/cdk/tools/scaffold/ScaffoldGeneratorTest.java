@@ -2370,7 +2370,8 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
      * ({@link ScaffoldGenerator#setDetermineAromaticitySetting(boolean)} == false): the hydrogen atoms must be correct
      * as well (N-methylimidazole, whose nitrogen atom gets a hydrogen atom), the previously existing aromaticity flags of
      * the atoms and bonds are not changed, and no aromaticity flags are created for a molecule given in Kekulé form.
-     * Only carbon atoms that became sp3 hybridised lose their aromaticity flag (Murcko framework of 4-pyridone).
+     * This also applies to atoms that were altered, e.g. a ring carbon atom that lost its exocyclic double bond (Murcko
+     * framework of 4-pyridone): it gets its hydrogen atoms and keeps its aromaticity flag.
      *
      * @throws Exception if anything goes wrong
      */
@@ -2397,25 +2398,21 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
             Assertions.assertEquals(4, tmpHydrogenCount, tmpSmilesArray[i]);
         }
         /*A ring carbon atom that loses its exocyclic double bond (Murcko framework of 4-pyridone) gets two hydrogen
-        atoms and is sp3 hybridised, so its aromaticity flag and those of its bonds are not restored; all other flags
-        are retained*/
+        atoms, but it keeps its aromaticity flag like all other atoms and bonds, because previously existing
+        aromaticity information is not changed if the aromaticity is not determined*/
         tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.MURCKO_FRAMEWORK);
         IAtomContainer tmpMurckoFramework = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles("O=c1cc[nH]cc1"), true);
         Assertions.assertEquals(6, tmpMurckoFramework.getAtomCount());
-        int tmpNonAromaticAtomCount = 0;
+        int tmpMurckoFrameworkHydrogenCount = 0;
         for (IAtom tmpAtom : tmpMurckoFramework.atoms()) {
-            if (!tmpAtom.isAromatic()) {
-                tmpNonAromaticAtomCount++;
-                Assertions.assertEquals("C", tmpAtom.getSymbol());
-                Assertions.assertEquals(2, tmpAtom.getImplicitHydrogenCount());
-                for (IBond tmpBond : tmpMurckoFramework.getConnectedBondsList(tmpAtom)) {
-                    Assertions.assertFalse(tmpBond.isAromatic());
-                }
-            } else {
-                Assertions.assertEquals(1, tmpAtom.getImplicitHydrogenCount());
-            }
+            Assertions.assertTrue(tmpAtom.isAromatic());
+            tmpMurckoFrameworkHydrogenCount += tmpAtom.getImplicitHydrogenCount();
         }
-        Assertions.assertEquals(1, tmpNonAromaticAtomCount);
+        for (IBond tmpBond : tmpMurckoFramework.bonds()) {
+            Assertions.assertTrue(tmpBond.isAromatic());
+        }
+        //C5H7N
+        Assertions.assertEquals(7, tmpMurckoFrameworkHydrogenCount);
     }
 
     /**
