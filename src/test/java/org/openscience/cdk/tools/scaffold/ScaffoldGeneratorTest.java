@@ -258,13 +258,14 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
                 {"n1ccc2cccc3-c4ccccc4Cc1c23",
                 "O=C1c2nccc3cccc(-c4ccccc14)c32"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test5", new String[]
-                {"O=C(NC1CSC(=C)C1)c2ccccc2",
+                {"O=C(NC1C(=O)C(SC1)=C)c2ccccc2",
                 "O=Cc1ccccc1.O=C1C(SCC1)=C"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test6", new String[]
                 {"c1ccc2ccccc2c1",
                 "c1ccccc1.c1ccccc1"});
         tmpFileNameToRingRemovalProductsSmilesMap.put("Test7", new String[]
-                {"c1cc2cccc3c2c(c1)C=CC3"});
+                {"c1cc2cccc3c2c(c1)C=CC3",
+                "O=C1C=Cc2cccc3cccc1c32"});
         for (int tmpCount = 1; tmpCount < 8; tmpCount++) {
             String tmpFileName = "Test" + tmpCount ;
             //Load molecule from mol file
@@ -277,6 +278,60 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
                 /*Generate scaffold with removed ring*/
                 IAtomContainer tmpRemovedRing = tmpScaffoldGenerator.removeRing(tmpScaffold, true, tmpRing);
                 Assertions.assertTrue(Arrays.asList(tmpFileNameToRingRemovalProductsSmilesMap.get(tmpFileName)).contains(tmpSmiGen.create(tmpRemovedRing)));
+            }
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.applySchuffenhauerRules() for atoms with a double bond to a ring atom that is shared by
+     * the ring to be removed and a retained ring (a bridged lactam, as in the cyclic peptide bouvardin, bridged ketones
+     * and a bridged lactam with the nitrogen atom at the bridgehead): the atom, here the carbonyl oxygen atom, must be
+     * retained with its ring atom ("O=C1NCCCCCC1" and not "N1=CCCCCCC1" as parent scaffold of the bridged lactam).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void applySchuffenhauerRulesExocyclicAtomAtSharedRingAtomTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        Map<String, String> tmpSmilesToExpectedParentMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedParentMap.put("O=C1NC2CCCCC1CCC2", "O=C1NCCCCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1C2CCCCC1CCC2", "O=C1CCCCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1C2CCC1CC2", "O=C1CCCC1");
+        tmpSmilesToExpectedParentMap.put("O=C1N2CCC1CC2", "O=C1NCCC1");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedParentMap.entrySet()) {
+            List<IAtomContainer> tmpSchuffenhauerFragments = tmpScaffoldGenerator.applySchuffenhauerRules(tmpParser.parseSmiles(tmpEntry.getKey()));
+            Assertions.assertEquals(2, tmpSchuffenhauerFragments.size(), tmpEntry.getKey());
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpSchuffenhauerFragments.get(1)), tmpEntry.getKey());
+        }
+    }
+
+    /**
+     * Test of ScaffoldGenerator.removeRing() without the addition of implicit hydrogen atoms for a bridged lactam whose
+     * nitrogen atom has a hydrogen atom in the given molecule: whichever ring is removed, the nitrogen atom must not
+     * exceed its valence of 3.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void removeRingWithoutHydrogenAdditionNitrogenValenceTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        IAtomContainer tmpScaffold = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles("O=C1NC2CCCCC1CCC2"), true);
+        List<IAtomContainer> tmpRings = tmpScaffoldGenerator.getRingsInternal(tmpScaffold, true);
+        Assertions.assertFalse(tmpRings.isEmpty());
+        for (IAtomContainer tmpRing : tmpRings) {
+            IAtomContainer tmpRingRemoved = tmpScaffoldGenerator.removeRing(tmpScaffold, false, tmpRing);
+            for (IAtom tmpAtom : tmpRingRemoved.atoms()) {
+                if (!tmpAtom.getSymbol().equals("N")) {
+                    continue;
+                }
+                int tmpValence = tmpAtom.getImplicitHydrogenCount() == null ? 0 : tmpAtom.getImplicitHydrogenCount();
+                for (IBond tmpBond : tmpRingRemoved.getConnectedBondsList(tmpAtom)) {
+                    tmpValence += tmpBond.getOrder().numeric();
+                }
+                Assertions.assertTrue(tmpValence <= 3, "valence of the nitrogen atom: " + tmpValence);
             }
         }
     }
