@@ -1150,25 +1150,13 @@ public class ScaffoldGenerator {
             //Set aromaticity
             anAromaticity.apply(tmpMurckoFragment);
         } else {
-            /*Previously existing aromaticity flags are not changed if the aromaticity is not to be determined. The only
-            exception are uncharged carbon atoms that were perceived as sp3 hybridised from the bonds, e.g. a ring
-            carbon atom that lost its exocyclic double bond: they cannot be aromatic any more, so their flags and those
-            of their bonds are not restored ("c1c[cH2]cc[nH]1" would result otherwise as Murcko framework of
-            "O=c1cc[nH]cc1").*/
-            boolean[] tmpIsSp3CarbonAtom = new boolean[tmpAtomAromaticityFlags.length];
+            /*Previously existing aromaticity flags are not changed if the aromaticity is not to be determined, even if
+            the atom was altered, e.g. a ring carbon atom that lost its exocyclic double bond*/
             for (int i = 0; i < tmpAtomAromaticityFlags.length; i++) {
-                IAtom tmpAtom = tmpMurckoFragment.getAtom(i);
-                tmpIsSp3CarbonAtom[i] = tmpAreAromaticBondsInKekuleForm
-                        && "C".equals(tmpAtom.getSymbol())
-                        && (tmpAtom.getFormalCharge() == null || tmpAtom.getFormalCharge() == 0)
-                        && IAtomType.Hybridization.SP3.equals(tmpAtom.getHybridization());
-                tmpAtom.setIsAromatic(tmpAtomAromaticityFlags[i] && !tmpIsSp3CarbonAtom[i]);
+                tmpMurckoFragment.getAtom(i).setIsAromatic(tmpAtomAromaticityFlags[i]);
             }
             for (int i = 0; i < tmpBondAromaticityFlags.length; i++) {
-                IBond tmpBond = tmpMurckoFragment.getBond(i);
-                boolean tmpHasSp3CarbonAtom = tmpIsSp3CarbonAtom[tmpMurckoFragment.indexOf(tmpBond.getBegin())]
-                        || tmpIsSp3CarbonAtom[tmpMurckoFragment.indexOf(tmpBond.getEnd())];
-                tmpBond.setIsAromatic(tmpBondAromaticityFlags[i] && !tmpHasSp3CarbonAtom);
+                tmpMurckoFragment.getBond(i).setIsAromatic(tmpBondAromaticityFlags[i]);
             }
         }
         return tmpMurckoFragment;
