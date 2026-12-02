@@ -2094,6 +2094,36 @@ public class ScaffoldGeneratorTest extends ScaffoldGenerator {
     }
 
     /**
+     * Test of ScaffoldGenerator.getScaffold() in the scaffold mode BASIC_FRAMEWORK for charged heteroatoms and an
+     * isotope (N,N-dimethylpyrrolidinium, piperidinium, N-methylpyridinium, dibenziodolium and 15N-pyrrolidine): the formal
+     * charge and the mass number of a heteroatom must not be transferred to the carbon atom it is converted to
+     * ("C1CCCC1" and not "[CH+]1CCCC1" as basic framework of N,N-dimethylpyrrolidinium).
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void getScaffoldBasicFrameworkChargedHeteroatomsTest() throws Exception {
+        SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmilesGenerator = new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols | SmiFlavor.AtomicMass);
+        ScaffoldGenerator tmpScaffoldGenerator = this.getScaffoldGeneratorTestSettings();
+        tmpScaffoldGenerator.setScaffoldModeSetting(ScaffoldModeOption.BASIC_FRAMEWORK);
+        Map<String, String> tmpSmilesToExpectedScaffoldMap = new HashMap<>(8, 1.0f);
+        tmpSmilesToExpectedScaffoldMap.put("C[N+]1(C)CCCC1", "C1CCCC1");
+        tmpSmilesToExpectedScaffoldMap.put("C1CC[NH2+]CC1", "C1CCCCC1");
+        tmpSmilesToExpectedScaffoldMap.put("C[n+]1ccccc1", "c1ccccc1");
+        tmpSmilesToExpectedScaffoldMap.put("c1ccc2c(c1)[I+]c1ccccc1-2", "c1ccc2c(c1)-c3ccccc3C2");
+        tmpSmilesToExpectedScaffoldMap.put("[15NH]1CCCC1", "C1CCCC1");
+        for (Map.Entry<String, String> tmpEntry : tmpSmilesToExpectedScaffoldMap.entrySet()) {
+            IAtomContainer tmpScaffold = tmpScaffoldGenerator.getScaffold(tmpParser.parseSmiles(tmpEntry.getKey()), true);
+            Assertions.assertEquals(tmpEntry.getValue(), tmpSmilesGenerator.create(tmpScaffold), tmpEntry.getKey());
+            for (IAtom tmpAtom : tmpScaffold.atoms()) {
+                Assertions.assertEquals(0, tmpAtom.getFormalCharge(), tmpEntry.getKey());
+                Assertions.assertNull(tmpAtom.getMassNumber(), tmpEntry.getKey());
+            }
+        }
+    }
+
+    /**
      * Test of ScaffoldGenerator.setNonAromaticDBObtainedSetting() with SMILES.
      *
      * @throws Exception if anything goes wrong
